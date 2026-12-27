@@ -1,0 +1,44 @@
+services:
+  windows:
+    image: ghcr.io/dockur/windows
+    environment:
+      VERSION: "11"
+      RAM_SIZE: "half"
+      CPU_CORES: "max"
+      DISK_SIZE: "max"
+      DISK_MINIMUM: "1G"
+    devices:
+      - /dev/kvm
+      - /dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    volumes:
+      - windows-data:/storage
+    expose:
+      - "8006"
+    restart: on-failure
+    stop_grace_period: 2m
+
+  auth:
+    image: caddy:2-alpine
+    environment:
+      VM_AUTH_USER: ${VM_AUTH_USER:?Add VM_AUTH_USER as a Codespaces secret}
+      VM_AUTH_PASSWORD: ${VM_AUTH_PASSWORD:?Add VM_AUTH_PASSWORD as a Codespaces secret}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        hash="$$(caddy hash-password --plaintext "$$VM_AUTH_PASSWORD")"
+        printf ':80 {\n  basic_auth {\n    %s %s\n  }\n  reverse_proxy windows:8006\n}\n' "$$VM_AUTH_USER" "$$hash" > /etc/caddy/Caddyfile
+        exec caddy run --config /etc/caddy/Caddyfile
+    depends_on:
+      - windows
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://auth:80
+    depends_on:
+      - auth
+    restart: unless-stopped
+
+volumes:
+  windows-data:
